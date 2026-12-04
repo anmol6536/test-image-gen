@@ -113,7 +113,7 @@ in focus**, describe:
   and the expression as muscle position ("the corners of her mouth lifted slightly, eyes narrowed,
   mid-laugh"), not as an emotion word.
 - **Skin**: real texture: visible pores on the nose and cheeks, fine lines at the eyes, light freckles,
-  slight redness on the cheeks after exercise, a light sheen of sweat on the forehead, faint fine hair
+  slight redness on the cheeks after exercise, a faint dampness at the hairline, faint fine hair
   on forearms in backlight. Skin is never uniform.
 - **Hair**: color, texture, how it's styled, and its imperfections (flyaways caught in the window
   light, a few strands stuck to the temple).
@@ -139,7 +139,7 @@ displaces the fake one:
 
 | AI tell | Write this instead |
 |---|---|
-| Smooth, plastic, airbrushed skin | visible pores, uneven tone, fine lines, small blemishes, a light sheen of sweat |
+| Smooth, plastic, airbrushed skin | visible pores, uneven tone, fine lines, small blemishes, matte skin with a faint dampness at the hairline |
 | Oversaturated colors, HDR glow, halos | natural muted colors, highlights that roll off softly, deep shadows that stay dark |
 | Glowing rim light on everyone, light from nowhere | one named light source with a consistent direction; the far side of each face falls into shadow |
 | Spotless showroom spaces | scuffs on the floor, a water bottle with a condensation ring, a hoodie dropped over a bench, dust in the light beam |
@@ -181,9 +181,26 @@ image toward the polished, generated look. Say what's physically there instead.
 
 ## 10. Known limits of this model (observed here)
 
-- **Named poses and jargon** ("crow pose", "chaturanga") come out as something nearby. Crow pose rendered
-  as a crouch. Describe the geometry: "balancing on both hands with elbows bent, knees resting on the
-  backs of the upper arms, both feet lifted off the floor".
+- **Body positions: how well they render depends on the pose, not on how well you describe it.** In the
+  prompt-2 test (10 poses, each described joint by joint, captions checked and correct):
+
+  | Renders correctly | Close, but off | Fails even with a correct caption |
+  |---|---|---|
+  | Warrior II, dancer's pose, downward dog | tree (foot slid down to the calf; prayer hands became crossed hands), triangle (became a side stretch), boat (legs too steep), side plank (hips sag) | crow (arm balance became all fours), pigeon (became cross-legged), camel (barely arched) |
+
+  Standing poses with the limbs spread apart work. Floor poses, folded legs, arm balances and deep
+  backbends usually don't. For those: generate 4 candidates and pick the best (`-n 4`); give a reference
+  photo of the pose with `--image` (only one the user has rights to use); choose a renderable moment
+  instead (the setup or transition into the pose); or pick a different pose that serves the same
+  purpose. Tell the user plainly which poses didn't render. Don't pass off a near-miss as the pose.
+- **Named poses and jargon** ("crow pose", "chaturanga"): always describe the geometry as well,
+  e.g. "balancing on both hands with elbows bent, knees resting on the backs of the upper arms, both feet
+  lifted off the floor". It's necessary but, per the table above, not sufficient.
+- **The upsampler can add contradictions.** For camel pose it added "shins vertical" next to "thighs
+  vertical", which can't both be true while kneeling. Read the caption in the `.json` for every failed image.
+- **Sweat and moisture words get exaggerated.** "A light sheen of sweat" produced oily, glistening skin,
+  which looks fake. Use "a faint dampness at the hairline" or leave it out. "Just after rain" produced
+  rain falling; if you want it stopped, say "the rain has stopped, no drops are falling".
 - **Exact counts above ~5** drift (8 requested, 7 rendered). Arrange them ("two rows of three") or keep
   extras in the soft background.
 - **Placement in busy scenes** is loose ("sky on the left" came out as sky across the top). Use the
