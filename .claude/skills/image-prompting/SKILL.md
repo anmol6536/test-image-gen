@@ -127,6 +127,15 @@ in focus**, describe:
 - **Behavior**: most people in a real photo are not looking at the camera or posing. Show them doing
   something, mid-action, unaware.
 
+**When the brief calls for attractive or model-like people** (avatars, fashion, campaign faces), that's a
+deliberate casting choice: honor it, and don't fill the face with blemishes, scars and moles to look
+"real". Words like "beautiful" or "gorgeous" do nothing (the upsampler deletes them), so describe the
+looks concretely: balanced, symmetrical features, defined cheekbones and jawline, full groomed brows,
+clear bright eyes with long lashes, healthy glossy hair, subtle natural makeup (a little mascara, a
+natural lip tint). Keep the photograph honest: clear, even skin *with fine natural pores*, a soft glow
+rather than shine, and real hair texture. Attractive is the goal; airbrushed is the failure. Also avoid
+details that add age (under-eye darkness, fine lines) when the brief gives a young age range.
+
 For groups, give people different ages, body types, ethnicities and skin tones, and keep the number of
 in-focus people small (up to about five described individually). Anyone beyond that is in the background:
 out of focus and described as shapes and colors.
