@@ -212,6 +212,11 @@ image toward the polished, generated look. Say what's physically there instead.
   extras in the soft background.
 - **Placement in busy scenes** is loose ("sky on the left" came out as sky across the top). Use the
   canvas shape and a named empty area (section 8).
+- **Named light equipment gets drawn into the picture.** "A softbox on frame-right" put a softbox inside the
+  frame in 7 of 16 studio portraits, because "frame-right" places it in the frame. Put every light,
+  reflector and flag *outside the frame relative to the camera*: "a large softbox outside the frame on the
+  camera's left". For studio backdrops, add "the seamless paper fills the entire frame from edge to edge".
+  Use frame-left and frame-right only for things that should be visible.
 - **Text** renders only when quoted exactly. Prefer frames without signage.
 - **Brands, logos, real people**: don't name them; the model invents fake logos.
 
