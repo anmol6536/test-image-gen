@@ -10,10 +10,12 @@ import argparse
 import json
 import os
 import random
+import re
 import subprocess
 import sys
 import time
 import uuid
+from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -41,6 +43,41 @@ def load_config() -> dict[str, str]:
     return cfg
 
 
+@dataclass
+class Job:
+    prompt: str
+    width: int
+    height: int
+    source: str | None  # "prompt.md#01 Hero: ..." for batch jobs
+
+
+def parse_prompts_md(path: Path, width: int, height: int) -> list[Job]:
+    """Each '## title' section is one job: its non-empty lines (minus a 'size: WxH' line) form the prompt."""
+    jobs, title, lines = [], None, []
+
+    def flush():
+        if title is None:
+            return
+        w, h, body = width, height, []
+        for line in lines:
+            m = re.fullmatch(r"\s*size:\s*(\d+)\s*[xX]\s*(\d+)\s*", line)
+            if m:
+                w, h = int(m[1]), int(m[2])
+            elif line.strip():
+                body.append(line.strip())
+        if body:
+            jobs.append(Job(" ".join(body), w, h, f"{path.name}#{title}"))
+
+    for line in path.read_text().splitlines():
+        if line.startswith("## "):
+            flush()
+            title, lines = line[3:].strip(), []
+        elif title is not None:
+            lines.append(line)
+    flush()
+    return jobs
+
+
 def parse_args(cfg: dict[str, str]) -> argparse.Namespace:
     p = argparse.ArgumentParser(
         prog="imagegen",
@@ -50,6 +87,9 @@ def parse_args(cfg: dict[str, str]) -> argparse.Namespace:
     src = p.add_mutually_exclusive_group(required=True)
     src.add_argument("--prompt", help='Prompt text, e.g. --prompt "$(cat prompt.txt)"')
     src.add_argument("--prompt-file", type=Path, help="Read the prompt from this file")
+    src.add_argument("--prompts-md", type=Path,
+                     help="Batch: one image per '## ' section of this markdown file (optional 'size: WxH' line); "
+                          "the model loads once, and the file itself is uploaded to S3 too")
     p.add_argument(
         "--out",
         help="Output file (its extension sets the format) or directory. Default: <out dir>/<uuid>.<format>",
@@ -76,13 +116,21 @@ def parse_args(cfg: dict[str, str]) -> argparse.Namespace:
 
     if args.prompt_file:
         args.prompt = args.prompt_file.read_text()
-    args.prompt = args.prompt.strip()
-    if not args.prompt:
-        p.error("prompt is empty")
+    if args.prompts_md:
+        args.jobs = parse_prompts_md(args.prompts_md, args.width, args.height)
+        if not args.jobs:
+            p.error(f"no '## ' sections with a prompt in {args.prompts_md}")
+    else:
+        args.prompt = args.prompt.strip()
+        if not args.prompt:
+            p.error("prompt is empty")
+        args.jobs = [Job(args.prompt, args.width, args.height, None)]
+    args.jobs = [j for j in args.jobs for _ in range(args.num_images)]
     if len(args.image) > 10:
         p.error("at most 10 --image references")
-    if args.width % 16 or args.height % 16:
-        p.error("--width and --height must be multiples of 16")
+    bad = [j.source or "--width/--height" for j in args.jobs if j.width % 16 or j.height % 16]
+    if bad:
+        p.error(f"width and height must be multiples of 16: {', '.join(dict.fromkeys(bad))}")
     if args.num_images < 1:
         p.error("--num-images must be >= 1")
     if args.offload is None:
@@ -91,17 +139,18 @@ def parse_args(cfg: dict[str, str]) -> argparse.Namespace:
 
 
 def output_paths(args: argparse.Namespace, cfg: dict[str, str]) -> list[Path]:
-    """One path per image. A file --out is only valid for a single image."""
+    """One path per job. A file --out is only valid for a single image."""
+    n = len(args.jobs)
     default_dir = Path(cfg.get("IMAGEGEN_OUT_DIR", PROJECT_DIR / "out"))
     out = args.out
     if out is None:
-        return [default_dir / f"{uuid.uuid4()}.{args.format}" for _ in range(args.num_images)]
+        return [default_dir / f"{uuid.uuid4()}.{args.format}" for _ in range(n)]
     path = Path(out)
     if out.endswith("/") or path.is_dir() or not path.suffix:
-        return [path / f"{uuid.uuid4()}.{args.format}" for _ in range(args.num_images)]
+        return [path / f"{uuid.uuid4()}.{args.format}" for _ in range(n)]
     if path.suffix.lower() not in FORMATS:
         sys.exit(f"imagegen: unsupported extension {path.suffix!r}; use one of {', '.join(FORMATS)}")
-    if args.num_images > 1:
+    if n > 1:
         sys.exit("imagegen: --out names a single file; give a directory to generate several images")
     return [path]
 
@@ -161,10 +210,17 @@ def main() -> None:
     pipe = load_pipeline(args)
     refs = [load_image(i) for i in args.image]
     sync_failed = False
+    sync = not args.no_sync and bool(args.s3_uri)
+    if not args.no_sync and not args.s3_uri:
+        log("no IMAGEGEN_S3_URI set (imagegen.env); skipping upload")
+    if sync and args.prompts_md and not s3_upload([args.prompts_md], args.s3_uri):
+        sync_failed = True
 
-    for i, path in enumerate(paths):
+    for i, (job, path) in enumerate(zip(args.jobs, paths)):
+        if len(paths) > 1:
+            log(f"[{i + 1}/{len(paths)}] {job.source or job.prompt[:60]}")
         seed = args.seed + i if args.seed is not None else random.randint(0, 2**32 - 1)
-        call = dict(prompt=args.prompt, height=args.height, width=args.width,
+        call = dict(prompt=job.prompt, height=job.height, width=job.width,
                     generator=torch.Generator().manual_seed(seed))
         if args.steps is not None:
             call["num_inference_steps"] = args.steps
@@ -190,7 +246,8 @@ def main() -> None:
                 "file": path.name,
                 "created_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
                 "model": args.model,
-                "prompt": args.prompt,
+                "source": job.source,
+                "prompt": job.prompt,
                 "upsampled_prompt": None if args.no_upsample else result.get("prompt"),
                 "seed": seed,
                 "width": image.width,
@@ -204,11 +261,8 @@ def main() -> None:
             meta_path.write_text(json.dumps(meta, indent=2) + "\n")
             written.append(meta_path)
 
-        if not args.no_sync:
-            if not args.s3_uri:
-                log("no IMAGEGEN_S3_URI set (imagegen.env); skipping upload")
-            elif not s3_upload(written, args.s3_uri):
-                sync_failed = True
+        if sync and not s3_upload(written, args.s3_uri):
+            sync_failed = True
 
         print(path, flush=True)
 

@@ -10,6 +10,7 @@ imagegen --prompt "..." --out ./out/$(uuidgen).webp --seed 42  # explicit file n
 imagegen --prompt "put a red bandana on the dog" --image dog.png   # editing, up to 10 --image
 imagegen --prompt "..." --no-upsample                         # skip the 9B prompt upsampler (faster)
 imagegen --prompt "..." --no-sync                             # local only
+imagegen --prompts-md prompt.md                               # batch: one image per "## " section, model loads once
 imagegen-sync                                                 # push all of ./out to S3 (--pull, --dryrun)
 ```
 
