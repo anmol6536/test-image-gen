@@ -1,142 +1,231 @@
 ---
 name: image-prompting
-description: How to write prompts that get the intended picture out of FLUX.3 Image Klein through the `imagegen` CLI in this repo, and how to fix a prompt when the picture comes out wrong. Use this whenever you write, rewrite, review or debug an image-generation prompt here, whether it's one `--prompt`, a `prompt.md` batch of many images, prompts for a website, app or marketing set, or an image that "doesn't look right". Use it even if the user just says "make some images of X" or "add prompts for Y" without mentioning prompting.
+description: How to write long, fully specified, photorealistic image prompts for FLUX.3 Image Klein through the `imagegen` CLI in this repo, so results read as real photographs and not as AI images. Covers planning the shot, camera and lens, lighting, the space, people (anatomy, skin, pose), composition and spacing, avoiding the AI look without a negative prompt, and debugging a bad image. Use this whenever you write, rewrite, review or debug an image prompt here (one `--prompt`, a `prompt.md` batch, images for a website, app or campaign) or when an image "looks fake", even if the user only says "make some images of X".
 ---
 
-# Writing image prompts for FLUX.3 Image Klein
+# Writing photorealistic prompts for FLUX.3 Image Klein
 
-The model draws what the caption literally says. It does not know what you meant, what the image is
-for, or which details matter most. A good prompt is a description of a photograph (or illustration)
-that already exists: concrete, positioned, and free of opinions.
+**The standard:** every image should pass as a real photograph taken by a skilled photographer, in a
+real place, of real people. A viewer should never think "AI". Prompts here are long and fully specified.
+A one-sentence prompt is never acceptable, because every detail you leave out gets filled with the
+model's default, and the defaults are exactly what makes images look generated: smooth skin, perfect
+symmetry, glowing light, spotless rooms, stock-photo smiles.
 
-## 1. Pick the mode first: it changes how much you write
+**Choose every detail on purpose.** Each choice (lens, light direction, what's on the shelf, what someone
+is wearing) should have a reason that comes from what the image is for and the moment it captures. Don't
+add details just because a template has a slot, and don't reuse the same lens and light for every image.
+If you can't say why a detail is there, decide it properly or cut it.
 
-`imagegen` runs a 9B **prompt upsampler** by default. It rewrites your text into the long caption style
-the image model was trained on, then generates from that.
+## 1. Plan the shot before writing a word
 
-| Mode | You write | Use when |
+Answer these first, in a short note to yourself. The prompt is built from the answers.
+
+1. **Purpose and crop.** Where will it be used: a 16:9 hero with headline space, a square card, a 9:16
+   phone screen? What must the viewer understand in one second? This sets the canvas (section 9)
+   and where the empty space goes.
+2. **The moment.** A real photo captures one instant: who is doing what, just before or after what.
+   "Students settling onto their mats three minutes before class starts" is a moment; "a yoga class"
+   is not.
+3. **The photographer.** Where they stand, how high the camera is, how far they are from the subject,
+   and which lens they chose, *because of* the moment and the space (section 3).
+4. **The light that is really there.** Name its actual sources in this space at this time of day
+   (section 4).
+5. **What makes it real.** Two or three ordinary, unglamorous specifics that belong in this exact place
+   (section 7).
+
+## 2. Write the prompt in this order
+
+This is the caption order the model was trained on. Write one continuous paragraph in plain declarative
+sentences, typically **200–400 words**. No bullet points, no "this image shows", no hedging ("perhaps",
+"seems"), no alternatives ("a cat or a dog").
+
+1. Medium and genre → 2. camera, lens, exposure and viewpoint → 3. lighting → 4. the space →
+5. people and subjects → 6. composition and spacing → 7. color and finish → 8. the realism details,
+woven through all of the above.
+
+Open with the medium convention: "Full-color candid documentary photograph, …", "Full-color editorial
+interior photograph, …", "Close-up photograph, …". Use the word *photograph*, never "photorealistic",
+"hyperrealistic", "render" or "CGI". Those describe renders, and you'll get a render.
+
+## 3. Camera and lens: a real photographer's choices
+
+Always state the focal length, aperture, camera height, distance to subject and focus point, and pick each
+one for a reason:
+
+| Situation | Typical choice | Why |
 |---|---|---|
-| Upsampler on (default, ~35 s/image) | The *content*: every subject, count, pose, layout and style decision that matters, in 1–4 sentences | Most work. It fills in plausible detail you didn't care about. |
-| `--no-upsample` (~6 s/image) | The *full caption* yourself, 100–350 words, in the trained style (section 3) | Fast iteration, or when the upsampler keeps changing something you specified |
+| Whole room, architecture, a group in its space | 24–35mm, f/5.6–f/8, chest height, level camera, verticals kept straight | Shows the space without fisheye distortion; deep focus keeps the room readable |
+| Natural "being there" view of people | 35–50mm, f/2.8–f/4, eye level, 2–4 m away | Matches human perspective; background soft but recognisable |
+| Single-person portrait | 85mm, f/2–f/2.8, eye level, 1.5–2.5 m away | Flattering proportions; face sharp, background melts |
+| Hands, props, texture details | 100mm macro, f/4–f/5.6, 30–50 cm away | True-to-life close detail without distortion |
+| Overhead flat lay | 50mm straight down from 1.5 m, f/8 | Even focus across the surface |
 
-The upsampler keeps every explicit subject, attribute, count, position and style cue, and decides
-everything you left open. So: **anything you care about, state; anything you don't, leave out**. Don't pad
-the prompt with filler hoping for quality: it adds nothing, and vague filler gets turned into concrete
-details you didn't choose.
+Also state:
+- **Where the focus falls**: "focus on her eyes; the student behind her is softly out of focus".
+- **Motion**, if any: "1/250 s freezes the movement" or "1/30 s leaves a slight blur on the swinging arm".
+- **Camera height and tilt**: low angles exaggerate, high angles shrink. Say "eye level" unless there's
+  a reason not to.
 
-After a run, `out/<uuid>.json` holds `upsampled_prompt`: the exact caption the image model saw. When an
-image is wrong, read it before rewriting anything (section 5).
+Don't name camera or lens brands. Describe the result: "full-frame camera, 50mm prime lens at f/2".
 
-## 2. What goes into the prompt
+## 4. Lighting: one real, motivated light, described completely
 
-Write it in this order. The model was trained on captions ordered this way, and it helps you notice
-what's missing.
+AI images give themselves away with light that comes from nowhere: glowing edges, every face evenly lit,
+a sunset behind *and* soft light in front. Describe light the way a gaffer would:
 
-1. **Medium and style.** Without a style the model makes a photograph. Say it outright:
-   "Full-color outdoor photograph", "Studio photograph", "Close-up photograph", "Flat vector illustration",
-   "Watercolor painting". Only use "photorealistic" for 3D renders; for photos, say "photograph".
-2. **Scene and setting.** Where, what time of day *as lighting* ("low sun from frame-left, long shadows"),
-   the season, the weather.
-3. **Camera.** Viewpoint and framing: "overhead", "eye-level", "wide shot", "close-up of hands".
-   Add lens and optics words (depth of field, bokeh, 35mm) only when you actually want that effect.
-   They are not quality boosters.
-4. **Subjects, with concrete facts.** Colors, materials, clothing, state ("a rolled cork mat leaning on
-   the chair"). For every person in focus: age range, gender, ethnicity, skin tone, hair, clothing.
-   If you skip this, the model picks a default, and a set of 20 images ends up looking like the same person.
-5. **Layout in frame-relative terms.** "On the left…", "In the foreground…", "In the background…",
-   plus relations: holds, faces, behind, beside.
-6. **Background last, briefly.** About a sixth of the prompt. Far-away things are shapes and colors,
-   not identities or readable signs.
+- **Source**: what physically produces it (a north-facing window, low sun through a doorway,
+  overhead warm pendants, overcast sky).
+- **Direction relative to the frame**: from frame-left, from behind the camera, from above and behind
+  the subject.
+- **Quality**: hard (crisp-edged shadows, direct sun) or soft (gradual shadow edges, overcast,
+  large window).
+- **Color temperature**: warm 2700–3200 K tungsten, neutral 5000–5600 K daylight, cool 6500 K+ shade
+  or overcast, and say what happens where they mix.
+- **Where shadows fall and how dark they get**: the side of the face away from the window is a stop
+  darker; mats cast short shadows to frame-right.
+- **Fill**: what lifts the shadows, if anything (a white wall bouncing light, the light floor).
+- **Contrast**: highlights that slightly clip in the window frame are realistic; shadows that keep detail
+  everywhere look processed.
 
-### Turn moods and adjectives into things a camera can see
+Keep all of it consistent: one main light direction, so every shadow in the scene agrees.
 
-The model can't draw "welcoming", "calm", "premium", "energetic" or "stunning". It can draw what makes
-a scene feel that way. Replace judgment words with physical facts:
+## 5. The space: describe it like a location scout
 
-| Instead of | Write |
+A vague room ("a bright studio") gets the model's generic showroom. Specify:
+- **Architecture and size**: the room's approximate dimensions, ceiling height, window number, size
+  and position, door, columns, beams.
+- **Materials and surfaces**: floor (wide oak boards with a matte finish, worn pale where people walk),
+  walls (lime-washed plaster with hairline cracks near the ceiling), fixtures.
+- **Objects with positions**: what's on the left wall, the back wall and the floor, and where each item
+  sits relative to the others and to the people.
+- **Depth planes**: what's in the foreground, the midground and the background, each one described.
+- **Wear and use**: the space has been used today (section 7).
+- **Frame edges**: what's cut off at each edge, so the image reads as a photo of a real, larger place.
+
+## 6. People: anatomically correct, specific and real
+
+"Perfect" here means anatomically correct and completely believable, not airbrushed. For **every person
+in focus**, describe:
+
+- **Who**: approximate age, gender, ethnicity, skin tone (precise: "light olive", "deep brown with warm
+  undertones"), build and height relative to the others.
+- **Face**: features in plain terms (wide jaw, prominent nose bridge, a slightly crooked front tooth),
+  and the expression as muscle position ("the corners of her mouth lifted slightly, eyes narrowed,
+  mid-laugh"), not as an emotion word.
+- **Skin**: real texture: visible pores on the nose and cheeks, fine lines at the eyes, light freckles,
+  slight redness on the cheeks after exercise, a light sheen of sweat on the forehead, faint fine hair
+  on forearms in backlight. Skin is never uniform.
+- **Hair**: color, texture, how it's styled, and its imperfections (flyaways caught in the window
+  light, a few strands stuck to the temple).
+- **Body and pose, joint by joint**: where each hand is and what it touches ("right palm flat on the mat,
+  fingers spread"), the arms, legs and feet, weight distribution, and gaze direction. Describe yoga poses
+  and other technical positions as geometry; the model doesn't reliably know pose names (section 10).
+- **Hands**: always say what each visible hand is doing. A hand with a clear job (gripping a strap,
+  resting flat on a knee) renders correctly; an undescribed hand is where extra or merged fingers appear.
+- **Clothing**: fabric, fit, color, condition: "a faded charcoal cotton T-shirt, collar slightly
+  stretched, creased at the elbows"; "high-waisted rust leggings pilled at the inner thigh".
+- **Behavior**: most people in a real photo are not looking at the camera or posing. Show them doing
+  something, mid-action, unaware.
+
+For groups, give people different ages, body types, ethnicities and skin tones, and keep the number of
+in-focus people small (up to about five described individually). Anyone beyond that is in the background:
+out of focus and described as shapes and colors.
+
+## 7. Removing the AI look (there is no negative prompt)
+
+This model (the distilled FLUX.3 Klein) has **no negative prompt**. Writing "no plastic skin" can actually
+bring plastic skin in, because the model reads the words. Instead, describe the real thing that
+displaces the fake one:
+
+| AI tell | Write this instead |
 |---|---|
-| calm, serene mood | eyes closed, shoulders relaxed, soft overcast light, an empty uncluttered room |
-| energetic | mid-movement, one foot lifting off the mat, slight motion blur on the trailing hand |
-| welcoming studio | the door open toward the camera, morning light on a light oak floor, mats laid out ready |
-| high quality, 8k, masterpiece | (delete: it does nothing) |
-| beautiful woman | a woman in her thirties with brown skin, curly black hair tied back, a rust tank top |
+| Smooth, plastic, airbrushed skin | visible pores, uneven tone, fine lines, small blemishes, a light sheen of sweat |
+| Oversaturated colors, HDR glow, halos | natural muted colors, highlights that roll off softly, deep shadows that stay dark |
+| Glowing rim light on everyone, light from nowhere | one named light source with a consistent direction; the far side of each face falls into shadow |
+| Spotless showroom spaces | scuffs on the floor, a water bottle with a condensation ring, a hoodie dropped over a bench, dust in the light beam |
+| Symmetric, model-perfect faces, perfect white teeth | ordinary faces with specific features, natural teeth, asymmetric expressions |
+| Everyone smiling at the camera | candid: gazes elsewhere, mid-movement, conversation, concentration |
+| Everything uniformly sharp, or blurred everywhere | a single focus plane and a physically plausible falloff for the stated aperture |
+| Mangled hands, merged limbs | each visible hand given a clear job; limbs not overlapping between people |
+| Garbled signs, logos and text | no signage in frame, or exact text in double quotes |
+| Floating objects, missing contact | objects resting on surfaces with contact shadows; feet planted, weight visible |
+| Digital clean finish | fine, even film-like grain, slight lens vignetting at the corners, true-to-life white balance |
 
-Also leave out sales words ("best-in-class", "premium", "luxury") and summary sentences about the
-mood at the end. Say what *is* there rather than what isn't: "a bare white wall" works better than "no clutter".
+**Words to never use**: perfect, flawless, stunning, beautiful, gorgeous, cinematic, epic, masterpiece,
+8k, ultra-detailed, hyperrealistic, photorealistic, award-winning, glowing, dreamy, ethereal. They pull the
+image toward the polished, generated look. Say what's physically there instead.
 
-## 3. Writing the full caption yourself (`--no-upsample`)
+## 8. Composition and spacing
 
-Match the trained caption style:
+- Place the main subject with frame-relative positions: "on the right third", "in the lower half".
+- Give real distances: "the two women are about 1.5 m apart", "the mats are spaced a hand's width apart".
+- State headroom and empty space deliberately, and name the empty area as a thing ("a plain pale plaster
+  wall fills the left half of the frame") instead of asking for "space for text".
+- Mention overlaps and occlusion: who stands in front of whom.
+- For horizon and architecture, say where the horizon line sits and that verticals are straight.
 
-- One continuous paragraph. No lists, headings, quotes around the whole thing, or "this image shows".
-- Open with the medium: "Full-color indoor photograph, …".
-- Be definite. No "perhaps", "maybe", "seems to", and never offer alternatives ("a cat or a dog").
-- Describe up to about ten instances one by one. Beyond that, give the exact count and arrangement
-  ("three rows of five mats").
-- 100–350 words. Longer only for genuinely complex scenes.
+## 9. Canvas, mode and running it
 
-## 4. Things this model gets wrong, and the workaround
+- **Sizes** (multiples of 16): `1536x864` (16:9 hero), `1024x1024` (card), `864x1536` (9:16 phone),
+  `1216x912` (4:3). Decide this in step 1; a wide canvas spreads the scene sideways, a tall one stacks it.
+- **Upsampler on (default)** keeps every explicit detail and fills gaps. With a fully specified prompt
+  there are few gaps, but it may rephrase or add details of its own. **`--no-upsample`** sends your exact
+  paragraph and runs about 6× faster. For a new set, generate the first two or three prompts both ways with
+  the same `--seed` and keep whichever looks more real.
+- **Batches**: write a `prompt.md` and run `imagegen --prompts-md prompt.md`. Each `## ` heading is one
+  image, an optional `size: WxH` line sets the canvas, and the paragraph below it is the prompt. The model
+  loads once, and the file itself is uploaded to S3 with the images.
+- **Sets**: decide the shared look once (light quality, color temperature, lens range, grade, wardrobe
+  palette) and write it into every prompt. Each image is generated separately, so consistency only
+  happens if every prompt states it.
 
-These were observed on this setup. Plan around them instead of hoping.
+## 10. Known limits of this model (observed here)
 
-- **Named technical poses, moves and jargon** ("crow pose", "chaturanga", "a kip-up"). The model, and
-  the upsampler, may not know the body position, so you get something nearby. Describe the geometry:
-  instead of "crow pose", write "balancing on both hands with arms bent, knees resting on the backs of
-  the upper arms, both feet lifted off the floor, gaze slightly forward". Keep the name too if you like,
-  but the description is what does the work.
-- **Counts above ~5.** "Eight people" came out as seven. When the exact number matters, keep it small,
-  give an arrangement ("two rows of three"), or check the result and regenerate. If it doesn't matter,
-  say "a small group".
-- **Fine layout requests in busy scenes.** "Open sky on the left for headline text" put the sky across
-  the top instead. Get negative space from the canvas and composition: a wide canvas
-  (`size: 1536x864`), subjects "in the lower third" or "frame-right", and a large single-color area
-  named as a thing ("a plain pale sky fills the upper half").
-- **Readable text.** It's rendered only when you quote it exactly: `a sign reading "OPEN"`. Put every
-  piece of text in double quotes and give its color and placement. For UI screens, either quote the
-  real labels or say "abstract colored blocks, no readable text". Otherwise you get gibberish.
-- **Brands, logos, real people.** Don't name them unless the user explicitly asks for that specific
-  thing; the model will invent fake logos. Describe the object generically.
+- **Named poses and jargon** ("crow pose", "chaturanga") come out as something nearby. Crow pose rendered
+  as a crouch. Describe the geometry: "balancing on both hands with elbows bent, knees resting on the
+  backs of the upper arms, both feet lifted off the floor".
+- **Exact counts above ~5** drift (8 requested, 7 rendered). Arrange them ("two rows of three") or keep
+  extras in the soft background.
+- **Placement in busy scenes** is loose ("sky on the left" came out as sky across the top). Use the
+  canvas shape and a named empty area (section 8).
+- **Text** renders only when quoted exactly. Prefer frames without signage.
+- **Brands, logos, real people**: don't name them; the model invents fake logos.
 
-## 5. When an image comes out wrong: debug, don't pile on words
+## 11. Worked example (about 330 words)
 
-1. Look at the image, then read `upsampled_prompt` in its `.json`. Decide which one went wrong:
-   - **The caption is wrong** (the upsampler misread or dropped something): make that point more
-     explicit in your prompt, or switch to `--no-upsample` and write the caption yourself.
-   - **The caption is right but the image ignores it**: the model can't do it from words alone. Rephrase
-     as geometry, simplify the scene, reduce the count, or pick a composition that avoids it.
-2. Change one thing at a time and rerun with the same `--seed`, so the difference comes from your
-   edit and not from chance.
-3. Generate 2–4 candidates (`-n 4`) for anything that matters. A single sample tells you little about
-   whether a prompt works.
+```markdown
+## 04 Category: Hatha for beginners
+size: 1216x912
+Full-color candid documentary photograph inside a small neighbourhood yoga studio on a weekday morning,
+taken with a full-frame camera and a 35mm prime lens at f/2.8 and 1/200 s from chest height about three
+metres from the subjects, camera level, focus on the student's face. Soft daylight comes from two tall
+north-facing windows on frame-left, about 5500 K, falling across the room so the left side of each face is
+lit and the right side drops about one stop into shadow; the pale plaster wall on frame-right bounces a
+little fill back. The room is roughly six by eight metres with a three-metre ceiling, wide oak floorboards
+in a matte finish worn lighter along the walking path to the door, and lime-washed walls with a hairline
+crack running up from one window corner. In the centre-right of the frame a South Asian woman in her
+mid-fifties with medium brown skin, a soft round face, fine lines at the eyes and greying black hair in a
+low bun stands in mountain pose on a faded sage mat, feet hip-width apart, arms by her sides, wearing a loose
+navy cotton T-shirt creased at the waist and black leggings pilled at the knees. Beside her on frame-left,
+the teacher, a white man in his early forties with fair, slightly ruddy skin, close-cropped light brown hair
+and stubble, wearing a grey long-sleeve top with pushed-up sleeves, rests the fingertips of his right hand
+lightly on her left shoulder blade while his left hand gestures toward her lower back; he is mid-sentence,
+looking at her posture, and she looks straight ahead with her lips pressed together in concentration.
+Behind them, softly out of focus, two more students unroll mats and a stack of cork blocks leans against the
+wall beside a steel water bottle with a wet ring under it. Natural muted colors, fine even grain, faint
+vignetting in the corners, and visible skin texture on both faces.
+```
 
-## 6. Sizes and batch files
+## 12. Review every image like a photo editor
 
-- Width and height must be multiples of 16. Common choices: `1024x1024` (cards, avatars),
-  `1536x864` (16:9 heroes and banners), `864x1536` (9:16 phone and stories), `1216x912` (4:3).
-  Pick the shape before writing: a wide canvas spreads the scene sideways, a tall one stacks it.
-- For several images, write a `prompt.md` and run `imagegen --prompts-md prompt.md`. The model loads
-  once, and the file itself is uploaded to S3 with the images:
+Look at each result at full size before accepting it, and check it in this order: hands (finger count,
+joints, grip), faces (eyes aligned, catchlights consistent with the light source, teeth, ears), skin
+texture, places where limbs meet bodies and objects, shadow directions agreeing, reflections, edges of
+hair against the background, background people, and any text. If something fails:
 
-  ```markdown
-  ## 03 Category: Vinyasa flow
-  size: 1024x1024
-  Full-color indoor photograph, eye-level, of a woman in her thirties with brown skin and a low black
-  bun, in a rust tank top and charcoal leggings, stepping from downward dog into a low lunge on a sage
-  mat; her right foot lands between her hands, slight motion blur on the trailing left leg. Morning light
-  from tall windows on frame-left lights a warm oak floor; in the background, blurred rolled mats on a shelf.
-  ```
-
-  Each `## ` heading is one image (its title is recorded in the `.json` as `source`). The optional
-  `size:` line sets the canvas, and every other line is the prompt.
-- **For a set** (a website, a campaign), decide the shared elements once (palette, light, lens,
-  styling, the range of people) and repeat them in every prompt. Each image is generated on its own,
-  so consistency only exists if every prompt states it.
-
-## Before you hand over prompts, check
-
-- Does every prompt open with a medium, and are all the moods translated into things a camera can see?
-- Is every person in focus described (age, ethnicity, skin tone, hair, clothing)? Do the people vary
-  across the set?
-- Are poses, actions and anything technical described as geometry, not just named?
-- Are counts small or arranged, and is any text in the image quoted exactly?
-- Is the size right for where the image will be used?
+1. Read `upsampled_prompt` in the image's `.json` to see what the model actually received. If the
+   caption is wrong, make that part more explicit or use `--no-upsample`. If the caption is right but the
+   image isn't, the model can't do it from those words: rephrase as geometry, reduce the people or
+   overlap, or recompose.
+2. Change one thing at a time and rerun with the same `--seed`.
+3. For anything important, generate 3–4 candidates (`-n 4`) and choose. One sample proves nothing.
