@@ -189,8 +189,15 @@ image toward the polished, generated look. Say what's physically there instead.
   | Warrior II, dancer's pose, downward dog | tree (foot slid down to the calf; prayer hands became crossed hands), triangle (became a side stretch), boat (legs too steep), side plank (hips sag) | crow (arm balance became all fours), pigeon (became cross-legged), camel (barely arched) |
 
   Standing poses with the limbs spread apart work. Floor poses, folded legs, arm balances and deep
-  backbends usually don't. For those: generate 4 candidates and pick the best (`-n 4`); give a reference
-  photo of the pose with `--image` (only one the user has rights to use); choose a renderable moment
+  backbends usually don't. **The fix that works is a pose reference photo**: with a licensed photo of
+  crow pose passed via `--image`, 4 of 4 candidates rendered the real pose (words alone: 0 of 1). Write the
+  prompt as "Create a photograph of a different person in a different place, taking only the body
+  position from the person in the first image: …", list what does *not* carry over (face, skin, tattoos,
+  clothing, location), then describe everything new in full. Expect about 60 s per image instead of 25,
+  and expect the reference's camera angle to come through (a floor-level angle drifted up toward the
+  reference's). Only use photos the user has rights to; a stock preview with a watermark is not
+  licensed, and its watermark can leak into the output. Other options: generate 4 candidates and pick
+  the best (`-n 4`); choose a renderable moment
   instead (the setup or transition into the pose); or pick a different pose that serves the same
   purpose. Tell the user plainly which poses didn't render. Don't pass off a near-miss as the pose.
 - **Named poses and jargon** ("crow pose", "chaturanga"): always describe the geometry as well,
