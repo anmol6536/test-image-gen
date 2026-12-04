@@ -1,0 +1,12 @@
+# prompt-2 follow-up: crow pose with a pose reference
+
+prompt-2 #05 (crow pose from words alone) rendered as all fours. This retries it with a licensed
+reference photo (Unsplash+ `vmkT0g7WKjs`, a man in crow pose on a rooftop, side view) passed with
+`--image`. Only the body position is taken from the reference; the woman, clothing, room, light and
+camera are the ones from #05.
+
+Run: `imagegen --prompts-md prompt-2-crow-ref.md --image refs/crow-pose_unsplash-vmkT0g7WKjs.jpg -n 4 --out out/prompt-2/crow-ref/`
+
+## 05b Crow pose, studio floor level, pose from reference
+size: 1024x1024
+Create a full-color candid photograph of a different person in a different place, taking only the body position from the man in the first image: the same crow-pose arm balance, seen from the same side-on angle, with his exact geometry of arms, knees and feet. Nothing else comes from the first image: not his face, beard, tattoos, skin, shorts, the rooftop or the city. The new photograph is taken in a quiet yoga studio with a full-frame camera and a 50mm prime lens at f/4 and 1/500 s from about forty centimetres above the floor, about 2.5 metres from her, seeing her in side profile, focus on her face and hands. Soft daylight from a large window on frame-left at about 5500 K lights the side of her face and arms nearest the window; a white wall on frame-right bounces a little fill, and the far side of her body sits about one stop darker. The floor is pale oak boards with a matte finish, worn lighter in a strip along the wall; out of focus in the background, wooden blocks are stacked on a low shelf beside a rolled blanket. A South Asian woman in her early thirties with medium brown skin, thick black eyebrows, a small nose stud and a long black braid hanging down below her shoulder balances on a sage mat. She wears a black sports bra with crossed back straps and olive high-waisted leggings, and is barefoot. Both palms are flat on the mat, shoulder-width apart, fingers spread wide; her elbows bend and point backward; her knees press into the backs of her upper arms just above the elbows; both feet are lifted well clear of the mat behind her, soles turned up and big toes close together; her back is rounded and her hips are the highest point of her body; she looks down at the mat a little ahead of her hands. The tendons stand out on her forearms and her fingertips are pale from pressing into the mat. Natural muted colors, fine grain, faint vignetting, visible skin texture with matte skin and a faint dampness at her hairline.
