@@ -11,6 +11,7 @@ import json
 import os
 import random
 import re
+import shutil
 import subprocess
 import sys
 import time
@@ -141,7 +142,7 @@ def parse_args(cfg: dict[str, str]) -> argparse.Namespace:
 def output_paths(args: argparse.Namespace, cfg: dict[str, str]) -> list[Path]:
     """One path per job. A file --out is only valid for a single image."""
     n = len(args.jobs)
-    default_dir = Path(cfg.get("IMAGEGEN_OUT_DIR", PROJECT_DIR / "out"))
+    default_dir = out_root(cfg)
     out = args.out
     if out is None:
         return [default_dir / f"{uuid.uuid4()}.{args.format}" for _ in range(n)]
@@ -183,10 +184,19 @@ def load_pipeline(args: argparse.Namespace):
     return pipe
 
 
-def s3_upload(files: list[Path], s3_uri: str) -> bool:
+def out_root(cfg: dict[str, str]) -> Path:
+    return Path(cfg.get("IMAGEGEN_OUT_DIR", PROJECT_DIR / "out"))
+
+
+def s3_upload(files: list[Path], s3_uri: str, root: Path) -> bool:
+    """Upload each file to s3_uri, keeping its path relative to the out dir (out/a/b.png -> <s3_uri>/a/b.png)."""
     ok = True
     for f in files:
-        dest = s3_uri.rstrip("/") + "/" + f.name
+        try:
+            key = f.resolve().relative_to(root.resolve()).as_posix()
+        except ValueError:  # outside the out dir: upload flat
+            key = f.name
+        dest = s3_uri.rstrip("/") + "/" + key
         r = subprocess.run(["aws", "s3", "cp", "--only-show-errors", str(f), dest],
                            capture_output=True, text=True)
         if r.returncode == 0:
@@ -213,8 +223,17 @@ def main() -> None:
     sync = not args.no_sync and bool(args.s3_uri)
     if not args.no_sync and not args.s3_uri:
         log("no IMAGEGEN_S3_URI set (imagegen.env); skipping upload")
-    if sync and args.prompts_md and not s3_upload([args.prompts_md], args.s3_uri):
-        sync_failed = True
+    root = out_root(cfg)
+    if args.prompts_md:
+        # keep the prompts with their images: copy the file into the (single) output folder, then upload it
+        prompts_copy = args.prompts_md
+        dirs = {p.parent.resolve() for p in paths}
+        if len(dirs) == 1 and args.prompts_md.resolve().parent not in dirs:
+            prompts_copy = dirs.pop() / args.prompts_md.name
+            shutil.copy2(args.prompts_md, prompts_copy)
+            log(f"copied {args.prompts_md} -> {prompts_copy}")
+        if sync and not s3_upload([prompts_copy], args.s3_uri, root):
+            sync_failed = True
 
     for i, (job, path) in enumerate(zip(args.jobs, paths)):
         if len(paths) > 1:
@@ -261,7 +280,7 @@ def main() -> None:
             meta_path.write_text(json.dumps(meta, indent=2) + "\n")
             written.append(meta_path)
 
-        if sync and not s3_upload(written, args.s3_uri):
+        if sync and not s3_upload(written, args.s3_uri, root):
             sync_failed = True
 
         print(path, flush=True)

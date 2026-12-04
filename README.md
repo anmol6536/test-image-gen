@@ -14,6 +14,9 @@ imagegen --prompts-md prompt.md                               # batch: one image
 imagegen-sync                                                 # push all of ./out to S3 (--pull, --dryrun)
 ```
 
+Subfolders are kept in S3 (`--out out/prompt-2/` → `<s3>/prompt-2/<uuid>.png`); a `--prompts-md` file is
+copied into its output folder and uploaded with the images.
+
 stdout prints only the written image path(s), so `f=$(imagegen --prompt "...")` works.
 Exit code 3 means the images were saved but the S3 upload failed.
 
