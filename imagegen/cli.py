@@ -50,6 +50,18 @@ class Job:
     width: int
     height: int
     source: str | None  # "prompt.md#01 Hero: ..." for batch jobs
+    boxes: list | None = None  # layout boxes for this job (overrides --boxes)
+
+
+def parse_boxes(text: str, where: str = "--boxes") -> list:
+    """Layout boxes as JSON: [{"id": "woman_1", "bbox": [y_min, x_min, y_max, x_max], "desc": "..."}], 0-1 coords."""
+    try:
+        boxes = json.loads(text)
+    except json.JSONDecodeError as e:
+        sys.exit(f"imagegen: {where}: boxes are not valid JSON ({e})")
+    if not isinstance(boxes, list) or not all(isinstance(b, dict) and len(b.get("bbox") or []) == 4 for b in boxes):
+        sys.exit(f"imagegen: {where}: boxes must be a list of objects with a 4-number bbox [y_min, x_min, y_max, x_max]")
+    return boxes
 
 
 def parse_prompts_md(path: Path, width: int, height: int) -> list[Job]:
@@ -59,15 +71,18 @@ def parse_prompts_md(path: Path, width: int, height: int) -> list[Job]:
     def flush():
         if title is None:
             return
-        w, h, body = width, height, []
+        w, h, body, boxes = width, height, [], None
         for line in lines:
             m = re.fullmatch(r"\s*size:\s*(\d+)\s*[xX]\s*(\d+)\s*", line)
+            b = re.fullmatch(r"\s*boxes:\s*(\[.*\])\s*", line)
             if m:
                 w, h = int(m[1]), int(m[2])
+            elif b:
+                boxes = parse_boxes(b[1], f"{path.name}#{title}")
             elif line.strip():
                 body.append(line.strip())
         if body:
-            jobs.append(Job(" ".join(body), w, h, f"{path.name}#{title}"))
+            jobs.append(Job(" ".join(body), w, h, f"{path.name}#{title}", boxes))
 
     for line in path.read_text().splitlines():
         if line.startswith("## "):
@@ -104,6 +119,10 @@ def parse_args(cfg: dict[str, str]) -> argparse.Namespace:
     p.add_argument("--num-images", "-n", type=int, default=1, help="Images to generate; each gets its own uuid")
     p.add_argument("--image", action="append", default=[], metavar="PATH_OR_URL",
                    help="Reference image for editing; repeat up to 10 times")
+    p.add_argument("--boxes", metavar="JSON",
+                   help="Layout boxes as JSON, 0-1 coords [y_min, x_min, y_max, x_max], e.g. "
+                        '[{"id":"woman_1","bbox":[0.25,0.25,1,0.75],"desc":"her head and shoulders"}]. '
+                        "Needs the upsampler. A prompts-md section's own 'boxes:' line wins")
     p.add_argument("--no-upsample", action="store_true",
                    help="Skip the 9B prompt upsampler and encode the prompt as written (faster, less VRAM)")
     p.add_argument("--offload", action=argparse.BooleanOptionalAction, default=None,
@@ -126,6 +145,12 @@ def parse_args(cfg: dict[str, str]) -> argparse.Namespace:
         if not args.prompt:
             p.error("prompt is empty")
         args.jobs = [Job(args.prompt, args.width, args.height, None)]
+    default_boxes = parse_boxes(args.boxes) if args.boxes else None
+    for j in args.jobs:
+        if j.boxes is None:
+            j.boxes = default_boxes
+    if args.no_upsample and any(j.boxes for j in args.jobs):
+        p.error("layout boxes are applied by the prompt upsampler; drop --no-upsample to use them")
     args.jobs = [j for j in args.jobs for _ in range(args.num_images)]
     if len(args.image) > 10:
         p.error("at most 10 --image references")
@@ -245,6 +270,8 @@ def main() -> None:
             call["num_inference_steps"] = args.steps
         if refs:
             call["image"] = refs if len(refs) > 1 else refs[0]
+        if job.boxes:
+            call["boxes"] = job.boxes
 
         t0 = time.time()
         result = pipe(**call, output=["images", "prompt"])
@@ -274,6 +301,7 @@ def main() -> None:
                 "steps": args.steps,
                 "guidance": args.guidance,
                 "reference_images": args.image,
+                "boxes": job.boxes,
                 "seconds": round(elapsed, 2),
             }
             meta_path = path.with_suffix(".json")

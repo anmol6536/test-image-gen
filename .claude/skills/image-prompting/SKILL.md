@@ -219,6 +219,14 @@ image toward the polished, generated look. Say what's physically there instead.
   rain falling; if you want it stopped, say "the rain has stopped, no drops are falling".
 - **Exact counts above ~5** drift (8 requested, 7 rendered). Arrange them ("two rows of three") or keep
   extras in the soft background.
+- **Framing and placement from words alone are unreliable; use layout boxes.** Asked for a small head in
+  the central half with empty margins, the model gave tight close-ups in 15 of 15 attempts, with or
+  without a reference photo, even though the caption kept the instruction word for word. Layout boxes fixed
+  it immediately (2 of 2). Add a `boxes:` line under `size:` in a prompts-md section, or use `--boxes`:
+  `boxes: [{"id":"woman_1","bbox":[0.25,0.25,1,0.75],"desc":"her head, shoulders and upper chest"},{"id":"head_1","bbox":[0.25,0.37,0.62,0.63],"desc":"her whole head with background above it"}]`
+  Coordinates are 0-1, `[y_min, x_min, y_max, x_max]` from the top-left. Boxes need the upsampler
+  (not with `--no-upsample`). A smaller subject means fewer pixels on the face, so raise the canvas size
+  if the face must hold up large.
 - **Placement in busy scenes** is loose ("sky on the left" came out as sky across the top). Use the
   canvas shape and a named empty area (section 8).
 - **Named light equipment gets drawn into the picture.** "A softbox on frame-right" put a softbox inside the
