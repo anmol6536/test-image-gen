@@ -5,3 +5,5 @@ logs/
 # generated images + metadata live in S3, not git
 out/*
 !out/.gitkeep
+# reference photos: not ours to redistribute
+refs/
