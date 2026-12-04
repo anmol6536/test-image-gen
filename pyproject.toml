@@ -1,0 +1,15 @@
+[project]
+name = "imagegen"
+version = "0.1.0"
+description = "FLUX.3 Image Klein CLI: ./out/<uuid>.<ext>, synced to S3"
+requires-python = ">=3.12"
+
+[project.scripts]
+imagegen = "imagegen.cli:main"
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+packages = ["imagegen"]

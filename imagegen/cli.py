@@ -1,0 +1,221 @@
+"""imagegen: generate images with FLUX.3 Image Klein, save them as ./out/<uuid>.<ext>, upload them to S3.
+
+stdout gets only the written image path(s), one per line; logs go to stderr, so
+`f=$(imagegen --prompt "$(cat p.txt)")` works in scripts.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import random
+import subprocess
+import sys
+import time
+import uuid
+from datetime import datetime, timezone
+from pathlib import Path
+
+PROJECT_DIR = Path(__file__).resolve().parent.parent
+CONFIG_FILE = PROJECT_DIR / "imagegen.env"
+FORMATS = {".png": "PNG", ".jpg": "JPEG", ".jpeg": "JPEG", ".webp": "WEBP"}
+
+
+def log(msg: str) -> None:
+    print(f"[imagegen] {msg}", file=sys.stderr, flush=True)
+
+
+def load_config() -> dict[str, str]:
+    """KEY=VALUE lines from imagegen.env; environment variables win."""
+    cfg: dict[str, str] = {}
+    if CONFIG_FILE.exists():
+        for line in CONFIG_FILE.read_text().splitlines():
+            line = line.strip()
+            if line and not line.startswith("#") and "=" in line:
+                k, v = line.split("=", 1)
+                cfg[k.strip()] = v.strip().strip('"').strip("'")
+    for k in list(cfg) + ["IMAGEGEN_S3_URI", "IMAGEGEN_MODEL", "IMAGEGEN_OUT_DIR"]:
+        if k in os.environ:
+            cfg[k] = os.environ[k]
+    return cfg
+
+
+def parse_args(cfg: dict[str, str]) -> argparse.Namespace:
+    p = argparse.ArgumentParser(
+        prog="imagegen",
+        description="Generate images with FLUX.3 Image Klein. Saves <uuid>.<ext> (+ <uuid>.json metadata) and uploads to S3.",
+        formatter_class=argparse.ArgumentDefaultsHelpFormatter,
+    )
+    src = p.add_mutually_exclusive_group(required=True)
+    src.add_argument("--prompt", help='Prompt text, e.g. --prompt "$(cat prompt.txt)"')
+    src.add_argument("--prompt-file", type=Path, help="Read the prompt from this file")
+    p.add_argument(
+        "--out",
+        help="Output file (its extension sets the format) or directory. Default: <out dir>/<uuid>.<format>",
+    )
+    p.add_argument("--format", default="png", choices=["png", "jpg", "webp"], help="Used when --out has no extension")
+    p.add_argument("--width", type=int, default=1024)
+    p.add_argument("--height", type=int, default=1024)
+    p.add_argument("--steps", type=int, default=None, help="Denoising steps (default: 16 distilled, 50 base model)")
+    p.add_argument("--guidance", type=float, default=None, help="CFG scale; base model only (default 3.5 there)")
+    p.add_argument("--seed", type=int, default=None, help="Random if omitted; always recorded in the .json")
+    p.add_argument("--num-images", "-n", type=int, default=1, help="Images to generate; each gets its own uuid")
+    p.add_argument("--image", action="append", default=[], metavar="PATH_OR_URL",
+                   help="Reference image for editing; repeat up to 10 times")
+    p.add_argument("--no-upsample", action="store_true",
+                   help="Skip the 9B prompt upsampler and encode the prompt as written (faster, less VRAM)")
+    p.add_argument("--offload", action=argparse.BooleanOptionalAction, default=None,
+                   help="Auto CPU offload. Default: on when the upsampler is used (all models don't fit in 46 GB)")
+    p.add_argument("--model", default=cfg.get("IMAGEGEN_MODEL", "black-forest-labs/flux-3-image-klein"))
+    p.add_argument("--quality", type=int, default=95, help="JPEG/WebP quality")
+    p.add_argument("--no-meta", action="store_true", help="Don't write the <uuid>.json sidecar")
+    p.add_argument("--no-sync", action="store_true", help="Don't upload to S3")
+    p.add_argument("--s3-uri", default=cfg.get("IMAGEGEN_S3_URI", ""), help="Upload destination prefix")
+    args = p.parse_args()
+
+    if args.prompt_file:
+        args.prompt = args.prompt_file.read_text()
+    args.prompt = args.prompt.strip()
+    if not args.prompt:
+        p.error("prompt is empty")
+    if len(args.image) > 10:
+        p.error("at most 10 --image references")
+    if args.width % 16 or args.height % 16:
+        p.error("--width and --height must be multiples of 16")
+    if args.num_images < 1:
+        p.error("--num-images must be >= 1")
+    if args.offload is None:
+        args.offload = not args.no_upsample
+    return args
+
+
+def output_paths(args: argparse.Namespace, cfg: dict[str, str]) -> list[Path]:
+    """One path per image. A file --out is only valid for a single image."""
+    default_dir = Path(cfg.get("IMAGEGEN_OUT_DIR", PROJECT_DIR / "out"))
+    out = args.out
+    if out is None:
+        return [default_dir / f"{uuid.uuid4()}.{args.format}" for _ in range(args.num_images)]
+    path = Path(out)
+    if out.endswith("/") or path.is_dir() or not path.suffix:
+        return [path / f"{uuid.uuid4()}.{args.format}" for _ in range(args.num_images)]
+    if path.suffix.lower() not in FORMATS:
+        sys.exit(f"imagegen: unsupported extension {path.suffix!r}; use one of {', '.join(FORMATS)}")
+    if args.num_images > 1:
+        sys.exit("imagegen: --out names a single file; give a directory to generate several images")
+    return [path]
+
+
+def load_pipeline(args: argparse.Namespace):
+    import torch
+    from diffusers import ComponentsManager, ModularPipeline
+
+    t0 = time.time()
+    manager = ComponentsManager() if args.offload else None
+    pipe = ModularPipeline.from_pretrained(args.model, components_manager=manager)
+    if args.no_upsample:
+        blocks = pipe.blocks
+        blocks.sub_blocks.pop("prompt_upsampler")
+        pipe = blocks.init_pipeline(args.model, components_manager=manager)
+    pipe.load_components(dtype={"vae": torch.float32, "default": torch.bfloat16})
+    # diffusers only logs a warning when a component fails to load; fail now instead of mid-generation.
+    missing = [s.name for s in pipe.blocks.expected_components
+               if s.default_creation_method == "from_pretrained" and getattr(pipe, s.name, None) is None]
+    if missing:
+        sys.exit(f"imagegen: failed to load model component(s): {', '.join(missing)} (see the log above)")
+    if manager is not None:
+        manager.enable_auto_cpu_offload(device="cuda")
+    else:
+        pipe.to("cuda")
+    if args.guidance is not None and hasattr(pipe, "guider") and pipe.guider is not None:
+        pipe.guider = pipe.guider.new(guidance_scale=args.guidance)
+    log(f"loaded {args.model} in {time.time() - t0:.1f}s (upsampler={'off' if args.no_upsample else 'on'}, "
+        f"offload={'on' if args.offload else 'off'})")
+    return pipe
+
+
+def s3_upload(files: list[Path], s3_uri: str) -> bool:
+    ok = True
+    for f in files:
+        dest = s3_uri.rstrip("/") + "/" + f.name
+        r = subprocess.run(["aws", "s3", "cp", "--only-show-errors", str(f), dest],
+                           capture_output=True, text=True)
+        if r.returncode == 0:
+            log(f"uploaded {dest}")
+        else:
+            ok = False
+            log(f"S3 upload FAILED for {f.name}: {r.stderr.strip()}")
+    return ok
+
+
+def main() -> None:
+    cfg = load_config()
+    args = parse_args(cfg)
+    paths = output_paths(args, cfg)
+    for p in paths:
+        p.parent.mkdir(parents=True, exist_ok=True)
+
+    import torch
+    from diffusers.utils import load_image
+
+    pipe = load_pipeline(args)
+    refs = [load_image(i) for i in args.image]
+    sync_failed = False
+
+    for i, path in enumerate(paths):
+        seed = args.seed + i if args.seed is not None else random.randint(0, 2**32 - 1)
+        call = dict(prompt=args.prompt, height=args.height, width=args.width,
+                    generator=torch.Generator().manual_seed(seed))
+        if args.steps is not None:
+            call["num_inference_steps"] = args.steps
+        if refs:
+            call["image"] = refs if len(refs) > 1 else refs[0]
+
+        t0 = time.time()
+        result = pipe(**call, output=["images", "prompt"])
+        elapsed = time.time() - t0
+        image = result["images"][0]
+
+        fmt = FORMATS[path.suffix.lower()]
+        save_kw = {"quality": args.quality} if fmt in ("JPEG", "WEBP") else {}
+        if fmt == "JPEG":
+            image = image.convert("RGB")
+        image.save(path, fmt, **save_kw)
+        log(f"wrote {path} ({image.width}x{image.height}, seed {seed}, {elapsed:.1f}s)")
+        written = [path]
+
+        if not args.no_meta:
+            meta = {
+                "id": path.stem,
+                "file": path.name,
+                "created_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+                "model": args.model,
+                "prompt": args.prompt,
+                "upsampled_prompt": None if args.no_upsample else result.get("prompt"),
+                "seed": seed,
+                "width": image.width,
+                "height": image.height,
+                "steps": args.steps,
+                "guidance": args.guidance,
+                "reference_images": args.image,
+                "seconds": round(elapsed, 2),
+            }
+            meta_path = path.with_suffix(".json")
+            meta_path.write_text(json.dumps(meta, indent=2) + "\n")
+            written.append(meta_path)
+
+        if not args.no_sync:
+            if not args.s3_uri:
+                log("no IMAGEGEN_S3_URI set (imagegen.env); skipping upload")
+            elif not s3_upload(written, args.s3_uri):
+                sync_failed = True
+
+        print(path, flush=True)
+
+    if sync_failed:
+        log("images are saved locally; run `imagegen-sync` once S3 access works")
+        sys.exit(3)
+
+
+if __name__ == "__main__":
+    main()

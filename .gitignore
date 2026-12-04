@@ -1,0 +1,7 @@
+.venv/
+__pycache__/
+*.egg-info/
+logs/
+# generated images + metadata live in S3, not git
+out/*
+!out/.gitkeep

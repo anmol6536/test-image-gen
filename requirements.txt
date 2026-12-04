@@ -1,0 +1,12 @@
+# pip install -r requirements.txt   (torch/torchvision come from the CUDA 12.8 index)
+--extra-index-url https://download.pytorch.org/whl/cu128
+torch==2.11.0+cu128
+torchvision==0.26.0+cu128
+diffusers @ git+https://github.com/huggingface/diffusers.git@12d5c7a53a7c7673c07f834d7f4149973fe94455
+transformers==5.26.0
+accelerate==1.16.0
+safetensors==0.8.0
+sentencepiece==0.2.3
+huggingface_hub==2.5.0
+pillow==13.0.0
+boto3==1.44.18
